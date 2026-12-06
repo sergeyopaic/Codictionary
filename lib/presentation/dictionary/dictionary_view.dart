@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:reorderable_grid_view/reorderable_grid_view.dart';
 
-import '../../models/word.dart';
+import '../../domain/entities/word_entity.dart';
+import '../../domain/exceptions/storage_exceptions.dart';
+import '../app_scope.dart';
 import '../dialogs/confirm_bulk_delete_dialog.dart';
 import '../dialogs/confirm_delete_dialog.dart';
 import '../theme/app_tokens.dart';
+import '../vocabs/word_collections_dialog.dart';
 import '../widgets/added_word_popup.dart' as toasts;
 import '../widgets/brand_mark.dart';
 import '../widgets/empty_state.dart';
@@ -15,13 +18,17 @@ import '../widgets/theme_toggle_button.dart';
 import 'dictionary_view_model.dart';
 import 'widgets/dictionary_hero.dart';
 import 'widgets/selection_bar.dart';
+import 'widgets/storage_error_view.dart';
 import 'widgets/word_card.dart';
 import 'widgets/word_details_sheet.dart';
 import 'widgets/word_editor_dialog.dart';
+import '../l10n/app_strings.dart';
 
 class DictionaryView extends StatefulWidget {
-  final List<Word> defaultWords;
-  const DictionaryView({super.key, required this.defaultWords});
+  const DictionaryView({super.key, this.dataGeneration = 0});
+
+  /// Changes when the stored data was replaced (restore); triggers a reload.
+  final int dataGeneration;
 
   @override
   State<DictionaryView> createState() => _DictionaryViewState();
@@ -29,7 +36,9 @@ class DictionaryView extends StatefulWidget {
 
 class _DictionaryViewState extends State<DictionaryView> {
   static const double _minCardWidth = 240;
-  static const double _cardHeight = 156;
+
+  /// Card height at normal text size; grows with the text scale.
+  static const double _cardHeight = 148;
   static const double _gap = AppSpacing.lg;
 
   late final DictionaryViewModel vm;
@@ -38,14 +47,11 @@ class _DictionaryViewState extends State<DictionaryView> {
   Timer? _debounce;
   bool _loaded = false;
 
-  /// Sort chosen by the user; null while the grid is in manual order.
-  SortMode? _sort;
-
   @override
   void initState() {
     super.initState();
-    vm = DictionaryViewModel();
-    vm.load(seed: widget.defaultWords).whenComplete(() {
+    vm = DictionaryViewModel(AppScope.read(context));
+    vm.load().whenComplete(() {
       if (mounted) setState(() => _loaded = true);
     });
     _search.addListener(_onSearchChanged);
@@ -56,6 +62,15 @@ class _DictionaryViewState extends State<DictionaryView> {
     _debounce = Timer(const Duration(milliseconds: 250), () {
       vm.onQueryChanged(_search.text);
     });
+  }
+
+  @override
+  void didUpdateWidget(DictionaryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.dataGeneration != oldWidget.dataGeneration) {
+      if (vm.selectionMode) vm.toggleSelectionMode(false);
+      vm.load();
+    }
   }
 
   @override
@@ -77,61 +92,110 @@ class _DictionaryViewState extends State<DictionaryView> {
       initialEng: initialEng,
     );
     if (!added || !mounted) return;
-    final eng = vm.words.isEmpty ? null : vm.words.last.eng;
+    final eng = vm.words.isEmpty ? null : vm.words.last.source;
     await toasts.showWordAddedPopup(context, word: eng);
   }
 
-  Future<void> _editWord(String id) async {
-    final idx = vm.words.indexWhere((w) => w.id == id);
-    if (idx < 0) return;
+  Future<void> _addExamples() async {
     final messenger = ScaffoldMessenger.of(context);
-    final saved = await showWordEditorDialog(context, vm: vm, index: idx);
-    if (!saved) return;
-    messenger.showSnackBar(const SnackBar(content: Text('Word updated.')));
+    await _guard(messenger, vm.addExampleWords);
   }
 
-  Future<void> _deleteWord(Word word) async {
+  Future<void> _editWord(String id) async {
+    if (vm.wordById(id) == null) return;
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await showConfirmDeleteDialog(context, word.eng);
+    final s = context.s;
+    final saved = await showWordEditorDialog(context, vm: vm, wordId: id);
+    if (!saved) return;
+    messenger.showSnackBar(SnackBar(content: Text(s.wordUpdated)));
+  }
+
+  Future<void> _deleteWord(WordEntity word) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final s = context.s;
+    final ok = await showConfirmDeleteDialog(context, word.source);
     if (!ok) return;
-    await vm.deleteById(word.id);
+    try {
+      await vm.deleteById(word.id);
+    } on StorageException catch (e) {
+      _showStorageError(messenger, e);
+      return;
+    }
+    // Undo must be reachable at once, not queued behind an older message.
+    messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
-        content: Text('"${word.eng}" deleted.'),
+        content: Text(s.wordDeleted(word.source)),
         action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => vm.restoreWord(word),
+          label: s.undo,
+          onPressed: () => _guard(messenger, () => vm.restoreWord(word)),
         ),
       ),
     );
   }
 
+  /// Reports a failed save. The data on disk is unchanged in that case.
+  void _showStorageError(ScaffoldMessengerState messenger, StorageException e) {
+    messenger.showSnackBar(
+      SnackBar(
+        // The messenger outlives await gaps; take the strings from it.
+        content: Text(
+          messenger.context.s.notSaved(messenger.context.s.storageError(e)),
+        ),
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+
+  Future<void> _guard(
+    ScaffoldMessengerState messenger,
+    Future<void> Function() op,
+  ) async {
+    try {
+      await op();
+    } on StorageException catch (e) {
+      _showStorageError(messenger, e);
+    }
+  }
+
   Future<void> _deleteSelected() async {
     final messenger = ScaffoldMessenger.of(context);
+    final s = context.s;
     final ok = await showConfirmBulkDeleteDialog(context, vm.selectedCount);
     if (!ok) return;
     // Capture removed words before deletion for undo
     final removed = vm.words
         .where((w) => vm.selected.contains(w.id))
         .toList(growable: false);
-    await vm.deleteSelected();
+    StorageException? failure;
+    try {
+      await vm.deleteSelected();
+    } on StorageException catch (e) {
+      failure = e;
+    }
+    // Only offer Undo for words that really were deleted.
+    final deleted = removed
+        .where((w) => vm.wordById(w.id) == null)
+        .toList(growable: false);
+    if (failure != null) {
+      _showStorageError(messenger, failure);
+      if (deleted.isEmpty) return;
+    }
     vm.toggleSelectionMode(false);
+    // Undo must be reachable at once; keep a save error visible, though.
+    if (failure == null) messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
-        content: Text(
-          removed.length == 1
-              ? '1 word deleted.'
-              : '${removed.length} words deleted.',
-        ),
+        content: Text(s.wordsDeleted(deleted.length)),
         action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => vm.restoreWords(removed),
+          label: s.undo,
+          onPressed: () => _guard(messenger, () => vm.restoreWords(deleted)),
         ),
       ),
     );
   }
 
-  void _openDetails(Word word) {
+  void _openDetails(WordEntity word) {
     showWordDetails(
       context,
       vm: vm,
@@ -141,9 +205,18 @@ class _DictionaryViewState extends State<DictionaryView> {
     );
   }
 
-  void _setSort(SortMode? mode) {
-    setState(() => _sort = mode);
-    if (mode != null) vm.setSort(mode);
+  /// Long-press on a card when dragging is not possible: say why instead of
+  /// silently doing nothing.
+  void _explainReorderBlocked() {
+    final reason = switch (vm.reorderBlockedReason) {
+      ReorderBlock.search => context.s.reorderBlockedSearch,
+      ReorderBlock.sort => context.s.reorderBlockedSort,
+      null => null,
+    };
+    if (reason == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(reason)));
   }
 
   // ---------------------------------------------------------------------------
@@ -153,9 +226,16 @@ class _DictionaryViewState extends State<DictionaryView> {
   Widget build(BuildContext context) {
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.keyN, control: true): _addWord,
-        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-            _searchFocus.requestFocus,
+        SingleActivator(
+          LogicalKeyboardKey.keyN,
+          control: !AppStrings.isApple,
+          meta: AppStrings.isApple,
+        ): _addWord,
+        SingleActivator(
+          LogicalKeyboardKey.keyF,
+          control: !AppStrings.isApple,
+          meta: AppStrings.isApple,
+        ): _searchFocus.requestFocus,
         const SingleActivator(LogicalKeyboardKey.escape): () {
           if (vm.selectionMode) vm.toggleSelectionMode(false);
         },
@@ -172,9 +252,21 @@ class _DictionaryViewState extends State<DictionaryView> {
 
   Widget _buildScaffold(BuildContext context) {
     final wide = AppBreakpoints.isWide(context);
+    // Phones and short windows get a slim header so more words fit.
+    final compact = !wide || MediaQuery.sizeOf(context).height < 720;
+    // The one-row toolbar (search, sort, add) only fits on wide screens with
+    // normal-sized text; otherwise sort goes into a menu and "Add word" is a
+    // floating button.
+    final inlineToolbar =
+        MediaQuery.sizeOf(context).width >= 1100 &&
+        AppBreakpoints.textScale(context) <= 1.3;
     final pad = wide ? AppSpacing.xxl : AppSpacing.lg;
     final explained = vm.words
-        .where((w) => w.desc != null && w.desc!.trim().isNotEmpty)
+        .where(
+          (w) =>
+              w.shortExplanation != null &&
+              w.shortExplanation!.trim().isNotEmpty,
+        )
         .length;
 
     return Scaffold(
@@ -198,20 +290,25 @@ class _DictionaryViewState extends State<DictionaryView> {
                           if (!wide) ...[
                             const Row(
                               children: [
-                                Expanded(child: BrandMark(size: 36)),
+                                Expanded(child: BrandMark(size: 30)),
                                 ThemeToggleButton(),
                               ],
                             ),
-                            const SizedBox(height: AppSpacing.lg),
+                            const SizedBox(height: AppSpacing.sm),
                           ],
                           DictionaryHero(
                             total: vm.words.length,
                             explained: explained,
-                            compact: !wide,
+                            compact: compact,
+                            aiAvailable: vm.aiAvailable,
                           ),
-                          const SizedBox(height: AppSpacing.xl),
-                          _buildToolbar(context, wide),
-                          const SizedBox(height: AppSpacing.lg),
+                          SizedBox(
+                            height: compact ? AppSpacing.md : AppSpacing.xl,
+                          ),
+                          _buildToolbar(context, inlineToolbar),
+                          SizedBox(
+                            height: compact ? AppSpacing.md : AppSpacing.lg,
+                          ),
                         ],
                       ),
                     ),
@@ -240,40 +337,52 @@ class _DictionaryViewState extends State<DictionaryView> {
           ],
         ),
       ),
-      floatingActionButton: AnimatedScale(
-        scale: vm.selectionMode ? 0 : 1,
-        duration: AppMotion.medium,
-        curve: AppMotion.emphasized,
-        child: FloatingActionButton.extended(
-          tooltip: 'Add word (Ctrl+N)',
-          onPressed: vm.selectionMode ? null : _addWord,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Add word'),
-        ),
-      ),
+      floatingActionButton: inlineToolbar
+          ? null
+          : AnimatedScale(
+              scale: vm.selectionMode || vm.loadError != null ? 0 : 1,
+              duration: AppMotion.medium,
+              curve: AppMotion.emphasized,
+              child: FloatingActionButton.extended(
+                // Tabs stay alive in an IndexedStack, so several FABs coexist;
+                // without distinct tags opening a page crashes the hero animation.
+                heroTag: null,
+                tooltip: context.s.addWordTooltip(context.s.shortcut('N')),
+                onPressed: vm.selectionMode || vm.loadError != null
+                    ? null
+                    : _addWord,
+                icon: const Icon(Icons.add_rounded),
+                label: Text(context.s.addWord),
+              ),
+            ),
     );
   }
 
   Widget _buildToolbar(BuildContext context, bool wide) {
     final search = ListenableBuilder(
       listenable: _search,
-      builder: (context, _) => SearchBar(
-        controller: _search,
-        focusNode: _searchFocus,
-        hintText: wide
-            ? 'Search words or translations  (Ctrl+F)'
-            : 'Search words',
-        leading: const Icon(Icons.search_rounded),
-        trailing: [
-          if (_search.text.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear',
-              onPressed: _search.clear,
-              icon: const Icon(Icons.close_rounded),
-            ),
-          if (!wide) _SortMenu(value: _sort, onChanged: _setSort),
-          if (!wide) _selectButton(),
-        ],
+      // Mark the tappable search bar as a text field; its hint is already
+      // read out as the label, so no extra label (it would be read twice).
+      builder: (context, _) => Semantics(
+        textField: true,
+        child: SearchBar(
+          controller: _search,
+          focusNode: _searchFocus,
+          hintText: wide
+              ? context.s.searchHintLong(context.s.shortcut('F'))
+              : context.s.searchHintShort,
+          leading: const Icon(Icons.search_rounded),
+          trailing: [
+            if (_search.text.isNotEmpty)
+              IconButton(
+                tooltip: context.s.clear,
+                onPressed: _search.clear,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            if (!wide) _SortMenu(value: vm.sortMode, onChanged: vm.setSort),
+            if (!wide) _selectButton(),
+          ],
+        ),
       ),
     );
 
@@ -289,38 +398,51 @@ class _DictionaryViewState extends State<DictionaryView> {
           style: const ButtonStyle(
             minimumSize: WidgetStatePropertyAll(Size(0, 52)),
           ),
-          segments: const [
+          segments: [
             ButtonSegment(
               value: SortMode.alphaAsc,
               icon: Icon(Icons.arrow_downward_rounded, size: 18),
-              label: Text('A–Z'),
-              tooltip: 'Sort A to Z',
+              label: Text(context.s.sortAZ),
+              tooltip: context.s.sortAZTooltip,
             ),
             ButtonSegment(
               value: SortMode.alphaDesc,
               icon: Icon(Icons.arrow_upward_rounded, size: 18),
-              label: Text('Z–A'),
-              tooltip: 'Sort Z to A',
+              label: Text(context.s.sortZA),
+              tooltip: context.s.sortZATooltip,
             ),
             ButtonSegment(
               value: SortMode.dateAdded,
               icon: Icon(Icons.schedule_rounded, size: 18),
-              label: Text('Recent'),
-              tooltip: 'Newest first',
+              label: Text(context.s.sortRecent),
+              tooltip: context.s.sortRecentTooltip,
             ),
           ],
-          selected: {?_sort},
-          onSelectionChanged: (s) => _setSort(s.isEmpty ? null : s.first),
+          selected: {?vm.sortMode},
+          onSelectionChanged: (s) => vm.setSort(s.isEmpty ? null : s.first),
         ),
         const SizedBox(width: AppSpacing.sm),
         _selectButton(),
+        const SizedBox(width: AppSpacing.sm),
+        // On wide screens the add button lives here instead of a floating
+        // button, so it never covers a card.
+        FilledButton.icon(
+          style: const ButtonStyle(
+            minimumSize: WidgetStatePropertyAll(Size(0, 52)),
+          ),
+          onPressed: vm.selectionMode || vm.loadError != null ? null : _addWord,
+          icon: const Icon(Icons.add_rounded),
+          label: Text(context.s.addWord),
+        ),
       ],
     );
   }
 
   Widget _selectButton() {
     return IconButton(
-      tooltip: vm.selectionMode ? 'Done selecting' : 'Select words',
+      tooltip: vm.selectionMode
+          ? context.s.doneSelecting
+          : context.s.selectWords,
       isSelected: vm.selectionMode,
       onPressed: vm.words.isEmpty
           ? null
@@ -333,17 +455,38 @@ class _DictionaryViewState extends State<DictionaryView> {
     if (!_loaded) {
       return const Center(child: CircularProgressIndicator());
     }
+    final loadError = vm.loadError;
+    if (loadError != null) {
+      return StorageErrorView(
+        error: loadError,
+        onRetry: vm.load,
+        onRecover: vm.recover,
+      );
+    }
     if (vm.words.isEmpty) {
       return EmptyState(
         image: CodyArt.standing,
-        title: 'Your dictionary is empty',
-        message:
-            'Add your first word — Cody will translate it and explain how '
-            'it\'s used.',
-        action: FilledButton.icon(
-          onPressed: _addWord,
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Add your first word'),
+        title: context.s.emptyTitle,
+        message: context.s.emptyMessage(
+          translation: vm.translationAvailable,
+          ai: vm.aiAvailable,
+        ),
+        action: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            FilledButton.icon(
+              onPressed: _addWord,
+              icon: const Icon(Icons.add_rounded),
+              label: Text(context.s.addFirstWord),
+            ),
+            OutlinedButton.icon(
+              onPressed: _addExamples,
+              icon: const Icon(Icons.auto_awesome_outlined),
+              label: Text(context.s.addExamples),
+            ),
+          ],
         ),
       );
     }
@@ -351,14 +494,12 @@ class _DictionaryViewState extends State<DictionaryView> {
       final q = _search.text.trim();
       return EmptyState(
         image: CodyArt.reading,
-        title: 'No matches',
-        message:
-            'Nothing found for "$q". Try another spelling or add it as a '
-            'new word.',
+        title: context.s.noMatchesTitle,
+        message: context.s.noMatchesMessage(q),
         action: FilledButton.tonalIcon(
           onPressed: () => _addWord(initialEng: q),
           icon: const Icon(Icons.add_rounded),
-          label: Text('Add "$q"'),
+          label: Text(context.s.addQuery(q)),
         ),
       );
     }
@@ -375,10 +516,14 @@ class _DictionaryViewState extends State<DictionaryView> {
         return ReorderableGridView.builder(
           padding: EdgeInsets.fromLTRB(pad, AppSpacing.xs, pad, 120),
           itemCount: vm.filtered.length,
-          dragEnabled: !vm.selectionMode,
+          // Only the full list in manual order can be reordered; see
+          // DictionaryViewModel.canReorder.
+          dragEnabled: vm.canReorder,
           onReorder: (oldIndex, newIndex) {
-            setState(() => _sort = null);
-            vm.reorder(oldIndex, newIndex);
+            _guard(
+              ScaffoldMessenger.of(context),
+              () => vm.reorder(oldIndex, newIndex),
+            );
           },
           dragWidgetBuilderV2: DragWidgetBuilderV2(
             builder: (index, child, _) => Material(
@@ -415,7 +560,7 @@ class _DictionaryViewState extends State<DictionaryView> {
             crossAxisCount: columns,
             crossAxisSpacing: _gap,
             mainAxisSpacing: _gap,
-            mainAxisExtent: _cardHeight,
+            mainAxisExtent: _cardHeight * AppBreakpoints.textScale(context),
           ),
           itemBuilder: (context, i) {
             final word = vm.filtered[i];
@@ -432,10 +577,24 @@ class _DictionaryViewState extends State<DictionaryView> {
                   selectionMode: vm.selectionMode,
                   selected: vm.selected.contains(word.id),
                   onTap: () => _openDetails(word),
+                  generating: vm.isGenerating(word.id, ExplanationKind.short),
+                  generationError: vm.generationError(
+                    word.id,
+                    ExplanationKind.short,
+                  ),
+                  aiAvailable: vm.aiAvailable,
+                  onLongPress: vm.canReorder || vm.selectionMode
+                      ? null
+                      : _explainReorderBlocked,
                   onToggleSelect: () => vm.toggleSelect(word.id),
                   onExplain: () => _openDetails(word),
                   onEdit: () => _editWord(word.id),
                   onDelete: () => _deleteWord(word),
+                  onCollections: () => showWordCollectionsDialog(
+                    context,
+                    wordId: word.id,
+                    word: word.source,
+                  ),
                 ),
               ),
             );
@@ -465,12 +624,24 @@ class _SortMenu extends StatelessWidget {
 
     return MenuAnchor(
       menuChildren: [
-        item(SortMode.alphaAsc, Icons.arrow_downward_rounded, 'A to Z'),
-        item(SortMode.alphaDesc, Icons.arrow_upward_rounded, 'Z to A'),
-        item(SortMode.dateAdded, Icons.schedule_rounded, 'Newest first'),
+        item(
+          SortMode.alphaAsc,
+          Icons.arrow_downward_rounded,
+          context.s.sortMenuAZ,
+        ),
+        item(
+          SortMode.alphaDesc,
+          Icons.arrow_upward_rounded,
+          context.s.sortMenuZA,
+        ),
+        item(
+          SortMode.dateAdded,
+          Icons.schedule_rounded,
+          context.s.sortRecentTooltip,
+        ),
       ],
       builder: (context, controller, _) => IconButton(
-        tooltip: 'Sort',
+        tooltip: context.s.sortTooltip,
         isSelected: value != null,
         onPressed: () =>
             controller.isOpen ? controller.close() : controller.open(),

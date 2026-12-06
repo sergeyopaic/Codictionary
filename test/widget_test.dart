@@ -9,29 +9,10 @@ import 'package:flutter/material.dart';
 import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:codictionary/main.dart';
-import 'package:codictionary/models/word.dart';
-import 'package:codictionary/services/storage/storage_interface.dart';
-import 'package:codictionary/services/gpt_service.dart';
-import 'package:codictionary/services/translate_service.dart';
+import 'package:codictionary/presentation/app.dart';
 
-class _MemoryStorageService implements StorageService {
-  List<Word> _words = [];
-  @override
-  Future<List<Word>> loadWords() async => _words;
-  @override
-  Future<void> saveWords(List<Word> words) async {
-    _words = List.of(words);
-  }
-
-  List<Map<String, String>> _vocabs = [];
-  @override
-  Future<List<Map<String, String>>> loadVocabularies() async => _vocabs;
-  @override
-  Future<void> saveVocabularies(List<Map<String, String>> vocabs) async {
-    _vocabs = List.of(vocabs);
-  }
-}
+import 'fakes/json_storage_service.dart';
+import 'helpers/test_dependencies.dart';
 
 void main() {
   testWidgets('App builds and shows Add Word button', (
@@ -46,22 +27,15 @@ void main() {
       tester.view.devicePixelRatio = previousDpr;
       tester.view.physicalSize = previousSize;
     });
-    final storage = _MemoryStorageService();
-    final defaults = [
-      Word(id: '1', eng: 'apple', rus: 'яблоко', addedAt: DateTime.now()),
-    ];
+    final storage = JsonStorageService();
 
     await tester.pumpWidget(
-      MyApp(
-        gpt: GptService(''),
-        translate: TranslateService(''),
-        storage: storage,
-        defaultWords: defaults,
-      ),
+      CodictionaryApp(useCases: testUseCases(storage: storage)),
     );
 
     // Expect the Add Word FAB to be present
-    expect(find.byType(FloatingActionButton), findsOneWidget);
+    // On wide screens the add button sits in the toolbar, not floating.
+    expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.text('Add word'), findsOneWidget);
   });
 }

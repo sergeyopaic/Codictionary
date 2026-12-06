@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_tokens.dart';
+import '../../widgets/failure_text.dart';
 import '../dictionary_view_model.dart';
+import '../../l10n/app_strings.dart';
 
 /// Opens the word details (AI explanation) as a dialog on wide screens and as
 /// a bottom sheet on narrow ones.
@@ -79,42 +81,26 @@ class WordDetails extends StatefulWidget {
 
 class _WordDetailsState extends State<WordDetails> {
   int _tab = 0;
-  bool _loadingShort = false;
-  bool _loadingLong = false;
-  String? _errorShort;
-  String? _errorLong;
+  // Generation state lives in the view model, so a generation started
+  // elsewhere (e.g. right after adding the word) shows here too.
+  void _regenerateShort() =>
+      widget.vm.regenerateShortExplanation(widget.wordId);
 
-  int get _index => widget.vm.words.indexWhere((w) => w.id == widget.wordId);
+  void _generateLong() => widget.vm.generateLongExplanation(widget.wordId);
 
-  Future<void> _regenerateShort() async {
-    final i = _index;
-    if (i < 0) return;
-    setState(() {
-      _loadingShort = true;
-      _errorShort = null;
-    });
-    try {
-      await widget.vm.regenerateDescription(i);
-    } catch (e) {
-      _errorShort = '$e';
-    }
-    if (mounted) setState(() => _loadingShort = false);
+  bool _canRetry(ExplanationKind kind) {
+    final e = widget.vm.generationError(widget.wordId, kind);
+    return e == null || failureRetryHelps(e);
   }
 
-  Future<void> _generateLong() async {
-    final i = _index;
-    if (i < 0) return;
-    setState(() {
-      _loadingLong = true;
-      _errorLong = null;
-    });
-    try {
-      await widget.vm.generateOrRegenerateLong(i);
-    } catch (e) {
-      _errorLong = '$e';
-    }
-    if (mounted) setState(() => _loadingLong = false);
+  String? _errorText(ExplanationKind kind) {
+    final e = widget.vm.generationError(widget.wordId, kind);
+    return e == null ? null : _describe(e);
   }
+
+  /// User-facing text for a failed generation. Never shows raw provider
+  /// responses or exception dumps.
+  String _describe(Object e) => context.s.failureMessage(e);
 
   void _close(VoidCallback then) {
     Navigator.of(context).pop();
@@ -126,13 +112,13 @@ class _WordDetailsState extends State<WordDetails> {
     return ListenableBuilder(
       listenable: widget.vm,
       builder: (context, _) {
-        final i = _index;
-        if (i < 0) return const SizedBox.shrink();
-        final word = widget.vm.words[i];
+        final word = widget.vm.wordById(widget.wordId);
+        if (word == null) return const SizedBox.shrink();
         final theme = Theme.of(context);
         final scheme = theme.colorScheme;
         final isShort = _tab == 0;
-        final text = isShort ? word.desc : word.descLong;
+        final kind = isShort ? ExplanationKind.short : ExplanationKind.long;
+        final text = isShort ? word.shortExplanation : word.longExplanation;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -145,12 +131,12 @@ class _WordDetailsState extends State<WordDetails> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SelectableText(
-                        word.eng,
+                        word.source,
                         style: theme.textTheme.headlineMedium,
                       ),
                       const SizedBox(height: AppSpacing.xs),
                       SelectableText(
-                        word.rus.isEmpty ? '—' : word.rus,
+                        word.target.isEmpty ? '—' : word.target,
                         style: theme.textTheme.titleLarge?.copyWith(
                           color: scheme.secondary,
                           fontWeight: FontWeight.w600,
@@ -160,18 +146,18 @@ class _WordDetailsState extends State<WordDetails> {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Edit word',
+                  tooltip: context.s.editWord,
                   onPressed: () => _close(widget.onEdit),
                   icon: const Icon(Icons.edit_outlined),
                 ),
                 IconButton(
-                  tooltip: 'Delete',
+                  tooltip: context.s.delete,
                   onPressed: () => _close(widget.onDelete),
                   icon: Icon(Icons.delete_outline_rounded, color: scheme.error),
                 ),
                 if (AppBreakpoints.isWide(context))
                   IconButton(
-                    tooltip: 'Close',
+                    tooltip: context.s.close,
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close_rounded),
                   ),
@@ -182,16 +168,16 @@ class _WordDetailsState extends State<WordDetails> {
               alignment: Alignment.centerLeft,
               child: SegmentedButton<int>(
                 showSelectedIcon: false,
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: 0,
                     icon: Icon(Icons.bolt_rounded),
-                    label: Text('Quick'),
+                    label: Text(context.s.quick),
                   ),
                   ButtonSegment(
                     value: 1,
                     icon: Icon(Icons.article_outlined),
-                    label: Text('In depth'),
+                    label: Text(context.s.inDepth),
                   ),
                 ],
                 selected: {_tab},
@@ -204,17 +190,21 @@ class _WordDetailsState extends State<WordDetails> {
                 duration: AppMotion.medium,
                 child: _ExplanationPanel(
                   key: ValueKey(_tab),
-                  title: isShort ? 'Quick explanation' : 'In-depth explanation',
+                  title: isShort
+                      ? context.s.quickExplanation
+                      : context.s.inDepthExplanation,
                   color: isShort
                       ? scheme.secondaryContainer
                       : scheme.tertiaryContainer,
                   text: text,
-                  loading: isShort ? _loadingShort : _loadingLong,
-                  error: isShort ? _errorShort : _errorLong,
+                  loading: widget.vm.isGenerating(widget.wordId, kind),
+                  error: _errorText(kind),
+                  canRetry: _canRetry(kind),
                   emptyLabel: isShort
-                      ? 'Generate explanation'
-                      : 'Generate in-depth explanation',
+                      ? context.s.generateExplanation
+                      : context.s.generateInDepth,
                   onGenerate: isShort ? _regenerateShort : _generateLong,
+                  aiAvailable: widget.vm.aiAvailable,
                 ),
               ),
             ),
@@ -235,6 +225,8 @@ class _ExplanationPanel extends StatefulWidget {
     required this.error,
     required this.emptyLabel,
     required this.onGenerate,
+    required this.aiAvailable,
+    this.canRetry = true,
   });
 
   final String title;
@@ -244,6 +236,13 @@ class _ExplanationPanel extends StatefulWidget {
   final String? error;
   final String emptyLabel;
   final VoidCallback onGenerate;
+
+  /// False in local mode: nothing can be generated, so nothing is offered.
+  final bool aiAvailable;
+
+  /// False when repeating cannot help (missing or rejected key): no
+  /// "Try again" button then, only the advice.
+  final bool canRetry;
 
   @override
   State<_ExplanationPanel> createState() => _ExplanationPanelState();
@@ -282,17 +281,24 @@ class _ExplanationPanelState extends State<_ExplanationPanel> {
     } else if (widget.error != null) {
       body = _Message(
         icon: Icons.cloud_off_rounded,
-        text: 'Cody couldn\'t reach the AI service.\n${widget.error}',
-        action: FilledButton.tonalIcon(
-          onPressed: widget.onGenerate,
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Try again'),
-        ),
+        text: widget.error!,
+        action: widget.canRetry
+            ? FilledButton.tonalIcon(
+                onPressed: widget.onGenerate,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(context.s.tryAgain),
+              )
+            : null,
+      );
+    } else if (!hasText && !widget.aiAvailable) {
+      body = _Message(
+        icon: Icons.cloud_off_rounded,
+        text: context.s.aiOffInSheet,
       );
     } else if (!hasText) {
       body = _Message(
         icon: Icons.auto_awesome_rounded,
-        text: 'No explanation yet.',
+        text: context.s.noExplanationYet,
         action: FilledButton.tonalIcon(
           onPressed: widget.onGenerate,
           icon: const Icon(Icons.auto_awesome_rounded),
@@ -334,6 +340,9 @@ class _ExplanationPanelState extends State<_ExplanationPanel> {
                 ),
                 padding: const EdgeInsets.all(3),
                 child: Image.asset(
+                  // Decorative: a text next to it says the same.
+                  excludeFromSemantics: true,
+
                   CodyArt.reading,
                   filterQuality: FilterQuality.high,
                 ),
@@ -343,7 +352,10 @@ class _ExplanationPanelState extends State<_ExplanationPanel> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Cody explains', style: theme.textTheme.titleSmall),
+                    Text(
+                      context.s.codyExplains,
+                      style: theme.textTheme.titleSmall,
+                    ),
                     Text(
                       widget.title,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -353,17 +365,18 @@ class _ExplanationPanelState extends State<_ExplanationPanel> {
                   ],
                 ),
               ),
-              if (hasText && !widget.loading) ...[
+              if (hasText && !widget.loading)
                 IconButton(
-                  tooltip: _copied ? 'Copied' : 'Copy',
+                  tooltip: _copied ? context.s.copied : context.s.copy,
                   onPressed: () => _copy(text),
                   icon: Icon(
                     _copied ? Icons.check_rounded : Icons.copy_rounded,
                     size: 20,
                   ),
                 ),
+              if (hasText && !widget.loading && widget.aiAvailable) ...[
                 IconButton(
-                  tooltip: 'Regenerate',
+                  tooltip: context.s.regenerate,
                   onPressed: widget.onGenerate,
                   icon: const Icon(Icons.refresh_rounded, size: 20),
                 ),
@@ -450,7 +463,7 @@ class _ThinkingPlaceholderState extends State<_ThinkingPlaceholder>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Cody is thinking…',
+          context.s.codyThinking,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: scheme.onSurfaceVariant,
           ),

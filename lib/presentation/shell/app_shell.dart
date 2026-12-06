@@ -1,34 +1,46 @@
 import 'package:flutter/material.dart';
 
-import '../../models/word.dart';
+import '../backup/backup_view.dart';
 import '../dictionary/dictionary_view.dart';
 import '../theme/app_tokens.dart';
 import '../theme/theme_controller.dart';
 import '../vocabs/vocabs_view.dart';
 import '../widgets/brand_mark.dart';
+import '../l10n/app_strings.dart';
 
 class _Destination {
   const _Destination(this.label, this.icon, this.selectedIcon);
-  final String label;
+  final String Function(AppStrings s) label;
   final IconData icon;
   final IconData selectedIcon;
 }
 
+String _dictionaryLabel(AppStrings s) => s.navDictionary;
+String _vocabulariesLabel(AppStrings s) => s.navVocabularies;
+String _backupLabel(AppStrings s) => s.navBackup;
+
 const _destinations = [
-  _Destination('Dictionary', Icons.menu_book_outlined, Icons.menu_book_rounded),
   _Destination(
-    'Vocabularies',
+    _dictionaryLabel,
+    Icons.menu_book_outlined,
+    Icons.menu_book_rounded,
+  ),
+  _Destination(
+    _vocabulariesLabel,
     Icons.collections_bookmark_outlined,
     Icons.collections_bookmark_rounded,
+  ),
+  _Destination(
+    _backupLabel,
+    Icons.settings_backup_restore_outlined,
+    Icons.settings_backup_restore_rounded,
   ),
 ];
 
 /// Adaptive app frame: a sidebar on wide screens, a bottom navigation bar on
 /// narrow ones. Pages are kept alive in an [IndexedStack].
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, required this.defaultWords});
-
-  final List<Word> defaultWords;
+  const AppShell({super.key});
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -37,14 +49,21 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _index = 0;
 
+  /// Bumped after a restore so pages that keep state reload their data.
+  int _dataGeneration = 0;
+
   @override
   Widget build(BuildContext context) {
     final wide = AppBreakpoints.isWide(context);
     final pages = IndexedStack(
       index: _index,
       children: [
-        DictionaryView(defaultWords: widget.defaultWords),
-        const VocabsView(),
+        DictionaryView(dataGeneration: _dataGeneration),
+        VocabsView(isActive: _index == 1),
+        BackupView(
+          isActive: _index == 2,
+          onRestored: () => setState(() => _dataGeneration++),
+        ),
       ],
     );
 
@@ -59,7 +78,7 @@ class _AppShellState extends State<AppShell> {
               NavigationDestination(
                 icon: Icon(d.icon),
                 selectedIcon: Icon(d.selectedIcon),
-                label: d.label,
+                label: d.label(context.s),
               ),
           ],
         ),
@@ -103,40 +122,50 @@ class _Sidebar extends StatelessWidget {
             AppSpacing.lg,
             AppSpacing.lg,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                child: BrandMark(size: 40),
+          // Scrolls only when it does not fit (short window, large text);
+          // otherwise the tip and theme selector sit at the bottom.
+          child: CustomScrollView(
+            slivers: [
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                      child: BrandMark(size: 40),
+                    ),
+                    const SizedBox(height: AppSpacing.xxl),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
+                        0,
+                        AppSpacing.md,
+                        AppSpacing.sm,
+                      ),
+                      child: Text(
+                        context.s.library,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    for (var i = 0; i < _destinations.length; i++)
+                      _NavItem(
+                        destination: _destinations[i],
+                        selected: i == index,
+                        onTap: () => onSelected(i),
+                      ),
+                    const Spacer(),
+                    const SizedBox(height: AppSpacing.lg),
+                    const _TipCard(),
+                    const SizedBox(height: AppSpacing.md),
+                    const _ThemeSelector(),
+                  ],
+                ),
               ),
-              const SizedBox(height: AppSpacing.xxl),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  0,
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                ),
-                child: Text(
-                  'LIBRARY',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ),
-              for (var i = 0; i < _destinations.length; i++)
-                _NavItem(
-                  destination: _destinations[i],
-                  selected: i == index,
-                  onTap: () => onSelected(i),
-                ),
-              const Spacer(),
-              const _TipCard(),
-              const SizedBox(height: AppSpacing.md),
-              const _ThemeSelector(),
             ],
           ),
         ),
@@ -182,11 +211,15 @@ class _NavItem extends StatelessWidget {
                   size: 22,
                 ),
                 const SizedBox(width: AppSpacing.md),
-                Text(
-                  destination.label,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: fg,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                Expanded(
+                  child: Text(
+                    destination.label(context.s),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: fg,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ],
@@ -223,7 +256,7 @@ class _TipCard extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.sm),
               Text(
-                'Tip',
+                context.s.tipTitle,
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: scheme.onSecondaryContainer,
                 ),
@@ -232,7 +265,7 @@ class _TipCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Long-press a card to drag it. Press Ctrl+N to add a word.',
+            context.s.tipBody(context.s.shortcut('N')),
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSecondaryContainer,
             ),
@@ -248,27 +281,27 @@ class _ThemeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = ThemeController.instance;
+    final controller = ThemeScope.of(context);
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: controller,
       builder: (context, mode, _) => SegmentedButton<ThemeMode>(
         showSelectedIcon: false,
         style: const ButtonStyle(visualDensity: VisualDensity.compact),
-        segments: const [
+        segments: [
           ButtonSegment(
             value: ThemeMode.light,
             icon: Icon(Icons.light_mode_rounded, size: 18),
-            tooltip: 'Light',
+            tooltip: context.s.themeLight,
           ),
           ButtonSegment(
             value: ThemeMode.system,
             icon: Icon(Icons.brightness_auto_rounded, size: 18),
-            tooltip: 'System',
+            tooltip: context.s.themeSystem,
           ),
           ButtonSegment(
             value: ThemeMode.dark,
             icon: Icon(Icons.dark_mode_rounded, size: 18),
-            tooltip: 'Dark',
+            tooltip: context.s.themeDark,
           ),
         ],
         selected: {mode},
