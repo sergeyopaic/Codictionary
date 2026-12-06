@@ -122,6 +122,21 @@ class DictionaryViewModel extends ChangeNotifier {
     }
   }
 
+  /// Marks every in-flight generation, for every word, as outdated. Called
+  /// before the stored words are replaced as a whole (a restore), so a
+  /// response requested for the old data is never written over the new.
+  void invalidateAllGenerations() {
+    for (final kind in ExplanationKind.values) {
+      final requests = _requests[kind]!;
+      for (final id in List.of(requests.keys)) {
+        _startRequest(requests, id);
+      }
+      _running[kind]!.clear();
+      _failures[kind]!.clear();
+    }
+    _notify();
+  }
+
   bool _disposed = false;
 
   /// Safe after [dispose]: pending operations still persist, but stop
@@ -146,7 +161,12 @@ class DictionaryViewModel extends ChangeNotifier {
   /// Loads the stored words. Never adds anything: an empty dictionary (first
   /// run or after deleting every word) stays empty. Example words are only
   /// added by [addExampleWords].
+  ///
+  /// Generations still running are outdated by a reload: the stored words
+  /// may have been replaced meanwhile (restore), so their responses are
+  /// dropped instead of overwriting what was loaded.
   Future<void> load() async {
+    invalidateAllGenerations();
     try {
       words = List.of(await _getAll());
       loadError = null;

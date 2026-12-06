@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +14,18 @@ Map<String, dynamic> _word(String id, String eng, String rus) => {
   'rus': rus,
   'addedAt': '2025-01-01T00:00:00.000Z',
 };
+
+/// Backup files whose saves wait until [release] is completed, so a test can
+/// act while the safety copy of a restore is being written.
+class _GatedBackupFiles extends MemoryBackupFiles {
+  Completer<void>? gate;
+
+  @override
+  Future<String> save(String fileName, String contents) async {
+    await gate?.future;
+    return super.save(fileName, contents);
+  }
+}
 
 void main() {
   testWidgets('copy a backup, reject garbage, restore another dictionary', (
@@ -93,5 +107,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('pear'), findsOneWidget);
     expect(find.text('apple'), findsNothing);
+  });
+
+  testWidgets('other screens cannot be opened while a restore runs', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(1400, 1000);
+    addTearDown(tester.view.reset);
+
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async =>
+          call.method == 'Clipboard.getData' ? {'text': clipboard} : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    clipboard = await testUseCases(
+      storage: JsonStorageService(rawWords: [_word('p', 'pear', 'груша')]),
+    ).exportDictionary();
+
+    final storage = JsonStorageService(
+      rawWords: [_word('a', 'apple', 'яблоко')],
+    );
+    final files = _GatedBackupFiles();
+    await tester.pumpWidget(
+      CodictionaryApp(
+        useCases: testUseCases(storage: storage, backupFiles: files),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Backup').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste from clipboard'));
+    await tester.pumpAndSettle();
+
+    // The restore stops while its safety copy is being saved.
+    files.gate = Completer<void>();
+    await tester.tap(find.text('Replace'));
+    await tester.pump();
+
+    await tester.tap(find.text('Dictionary'));
+    await tester.pump();
+    expect(find.text('apple'), findsNothing, reason: 'still on Backup');
+
+    files.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Restored 1 word'), findsOneWidget);
+
+    await tester.tap(find.text('Dictionary'));
+    await tester.pumpAndSettle();
+    expect(find.text('pear'), findsOneWidget);
   });
 }

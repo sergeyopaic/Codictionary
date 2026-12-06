@@ -25,10 +25,19 @@ import 'widgets/word_editor_dialog.dart';
 import '../l10n/app_strings.dart';
 
 class DictionaryView extends StatefulWidget {
-  const DictionaryView({super.key, this.dataGeneration = 0});
+  const DictionaryView({
+    super.key,
+    this.dataGeneration = 0,
+    this.dataLocked = false,
+  });
 
   /// Changes when the stored data was replaced (restore); triggers a reload.
   final int dataGeneration;
+
+  /// True while the stored data is being replaced (restore). Explanations
+  /// still being generated are dropped, so they cannot write into the
+  /// restored dictionary.
+  final bool dataLocked;
 
   @override
   State<DictionaryView> createState() => _DictionaryViewState();
@@ -67,6 +76,9 @@ class _DictionaryViewState extends State<DictionaryView> {
   @override
   void didUpdateWidget(DictionaryView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.dataLocked && !oldWidget.dataLocked) {
+      vm.invalidateAllGenerations();
+    }
     if (widget.dataGeneration != oldWidget.dataGeneration) {
       if (vm.selectionMode) vm.toggleSelectionMode(false);
       vm.load();

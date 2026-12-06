@@ -52,17 +52,31 @@ class _AppShellState extends State<AppShell> {
   /// Bumped after a restore so pages that keep state reload their data.
   int _dataGeneration = 0;
 
+  /// True while a restore replaces the stored data. Navigation is blocked
+  /// meanwhile, so no word or collection can be edited: the restore would
+  /// discard the change and the safety copy would not contain it.
+  bool _restoring = false;
+
+  void _select(int i) {
+    if (_restoring) return;
+    setState(() => _index = i);
+  }
+
   @override
   Widget build(BuildContext context) {
     final wide = AppBreakpoints.isWide(context);
     final pages = IndexedStack(
       index: _index,
       children: [
-        DictionaryView(dataGeneration: _dataGeneration),
+        DictionaryView(dataGeneration: _dataGeneration, dataLocked: _restoring),
         VocabsView(isActive: _index == 1),
         BackupView(
           isActive: _index == 2,
           onRestored: () => setState(() => _dataGeneration++),
+          onRestoreStarted: () => setState(() => _restoring = true),
+          onRestoreFinished: () {
+            if (mounted) setState(() => _restoring = false);
+          },
         ),
       ],
     );
@@ -72,7 +86,7 @@ class _AppShellState extends State<AppShell> {
         body: pages,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
+          onDestinationSelected: _select,
           destinations: [
             for (final d in _destinations)
               NavigationDestination(
@@ -88,10 +102,7 @@ class _AppShellState extends State<AppShell> {
     return Scaffold(
       body: Row(
         children: [
-          _Sidebar(
-            index: _index,
-            onSelected: (i) => setState(() => _index = i),
-          ),
+          _Sidebar(index: _index, onSelected: _select),
           const VerticalDivider(width: 1),
           Expanded(child: pages),
         ],
