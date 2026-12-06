@@ -15,9 +15,21 @@ import '../widgets/page_header.dart';
 /// Restoring replaces everything (no merge), after a confirmation and a
 /// safety copy of the current data.
 class BackupView extends StatefulWidget {
-  const BackupView({super.key, this.isActive = true, this.onRestored});
+  const BackupView({
+    super.key,
+    this.isActive = true,
+    this.onRestored,
+    this.onRestoreStarted,
+    this.onRestoreFinished,
+  });
 
   final bool isActive;
+
+  /// Called right before the stored data starts being replaced and after
+  /// the attempt ends (success or failure), so the app can block edits
+  /// elsewhere in between: a change made meanwhile would be lost.
+  final VoidCallback? onRestoreStarted;
+  final VoidCallback? onRestoreFinished;
 
   /// Called after a successful restore so other screens reload.
   final VoidCallback? onRestored;
@@ -174,6 +186,7 @@ class _BackupViewState extends State<BackupView> {
     );
     if (!ok) return;
     await _run(() async {
+      widget.onRestoreStarted?.call();
       try {
         final safetyCopy = await _useCases.replaceDictionary(backup);
         _show(s.restored(_count(s, backup), safetyCopy));
@@ -181,6 +194,8 @@ class _BackupViewState extends State<BackupView> {
         await _refresh();
       } on StorageException catch (e) {
         _show(s.notRestored(s.storageError(e)), error: true);
+      } finally {
+        widget.onRestoreFinished?.call();
       }
     });
   }

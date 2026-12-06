@@ -113,6 +113,27 @@ void main() {
     expect(storedById(await stored(), '1').shortExplanation, 'short:apple#1');
   });
 
+  test(
+    'an explanation requested before a restore is not written over it',
+    () async {
+      await setUpVm();
+      final pending = vm.regenerateShortExplanation('1'); // old apple
+
+      // A restore replaces the stored words; apple comes back with the same
+      // id and its own explanation, and the screen reloads.
+      await WordRepositoryImpl(storage).replaceAll([
+        _word('1', 'apple').copyWith(shortExplanation: 'from backup'),
+      ]);
+      await vm.load();
+      gpt.answer(0);
+
+      expect(await pending, isNull);
+      expect(storedById(await stored(), '1').shortExplanation, 'from backup');
+      expect(vm.wordById('1')!.shortExplanation, 'from backup');
+      expect(vm.isGenerating('1', ExplanationKind.short), isFalse);
+    },
+  );
+
   test('adding the same word twice at once stores it only once', () async {
     await setUpVm();
     final a = vm.addWord(eng: 'cat', rus: 'кошка');

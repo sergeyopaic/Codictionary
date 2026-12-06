@@ -36,6 +36,8 @@ Paths are relative to `test/`.
 | Files from older app versions (migrations) | `usecases/storage_safety_test.dart`, `usecases/word_persistence_test.dart` (legacy records), `usecases/vocabularies_test.dart` (collections without ids) |
 | Damaged settings fall back to defaults | `ui/theme_persistence_test.dart` |
 | Late or overlapping responses, double taps | `usecases/dictionary_concurrency_test.dart`, `ui/word_editor_flow_test.dart` |
+| Restore vs. work in progress: an explanation requested before a restore is dropped, not written over the restored word | `usecases/dictionary_concurrency_test.dart` ("an explanation requested before a restore is not written over it") |
+| Restore vs. edits: other screens cannot be opened while a restore saves the safety copy and replaces the data | `ui/backup_flow_test.dart` ("other screens cannot be opened while a restore runs") |
 
 ## Network and configuration
 
