@@ -78,9 +78,10 @@ Windows ask whether to allow network access.
 - Rebuild after changing the app: `flutter build web --release --no-pub` (or
   `start-codictionary.cmd --build`).
 - `--mock` runs without Claude, to try the interface.
-- Explanations use the `sonnet` model and translations `haiku`
-  (`--model-explain`, `--model-translate`). Each answer takes about 5–10
-  seconds and counts towards your Claude plan's limits.
+- Explanations and translations use the `sonnet` model (`--model-explain`,
+  `--model-translate`); `haiku` was tried for translations but often added
+  the English word or a comment. Each answer takes about 5–10 seconds and
+  counts towards your Claude plan's limits.
 - Anyone with the link can open the dictionary. Keep the token private;
   delete `local_data/token.txt` and restart to get a new one.
 

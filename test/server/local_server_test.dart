@@ -229,6 +229,15 @@ void main() {
         expect(req.task, ClaudeTask.explainLong);
         expect(req.input, 'apple');
         expect(req.prompt, contains("'apple'"));
+        expect(
+          req.prompt,
+          allOf(
+            contains('«Синонимы»'),
+            contains('три'),
+            contains('отличается'),
+          ),
+          reason: 'in-depth: three synonyms and how the word differs',
+        );
         expect(req.model, 'sonnet');
       },
     );
@@ -275,7 +284,22 @@ void main() {
       expect(await translate('Apple'), {'text': 'Яблоко'});
       expect(await translate('apple'), {'text': 'Яблоко'});
       expect(h.requests, hasLength(1), reason: 'the second one was cached');
-      expect(h.requests.single.model, 'haiku');
+      expect(h.requests.single.model, 'sonnet');
+      expect(
+        h.requests.single.prompt,
+        startsWith('Слово или фраза на английском: Apple\n'),
+        reason: 'the word stands on its own line, not at the end',
+      );
+
+      // An answer without Russian is an error, not a translation.
+      h.runner = (r) async => 'gist';
+      final english = await h.send(
+        'POST',
+        '/api/translate',
+        json: {'text': 'gist'},
+      );
+      expect(english.status, 502);
+      expect(english.json, {'error': 'invalidResponse'});
 
       // Claude sometimes repeats the word on the first line.
       h.runner = (r) async => 'to wander\n\nбродить, блуждать';
@@ -288,6 +312,22 @@ void main() {
       // A dash that belongs to the translation stays.
       h.runner = (r) async => 'кто-то, что-то';
       expect(await translate('someone'), {'text': 'кто-то, что-то'});
+      // … or before any other separator.
+      for (final (word, answer, expected) in [
+        ('jaunty', 'jaunty → задорный, бодрый', 'задорный, бодрый'),
+        ('well-known', 'Well-known — известный', 'известный'),
+        ('a tad', 'a tad (adv.): немного', 'немного'),
+        ('gist', '"gist" = суть', 'суть'),
+        ('to sift', 'to sift - просеивать', 'просеивать'),
+        ('jaunty2', '«jaunty» -> «задорный»', 'задорный'),
+        ('jaunty3', 'русский перевод: бодрый, лихой', 'бодрый, лихой'),
+        ('gist2', 'Перевод слова gist: суть', 'суть'),
+        ('gist3', 'Перевод: суть', 'суть'),
+        ('ratio', 'соотношение: 3:1', 'соотношение: 3:1'),
+      ]) {
+        h.runner = (r) async => answer;
+        expect(await translate(word), {'text': expected}, reason: answer);
+      }
     });
 
     test('without Claude the app is told, and nothing is run', () async {

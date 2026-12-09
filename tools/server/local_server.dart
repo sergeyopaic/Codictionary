@@ -23,7 +23,7 @@ class LocalServer {
     required this.claudeAvailable,
     this.mock = false,
     this.explainModel = 'sonnet',
-    this.translateModel = 'haiku',
+    this.translateModel = 'sonnet',
     int maxParallelClaude = 2,
     void Function(String line)? log,
   }) : _log = log ?? ((_) {}),
@@ -282,8 +282,13 @@ class LocalServer {
     final prompt = long
         ? 'Дай подробное, структурированное объяснение английского слова '
               "'$word' на русском языке: основные значения и оттенки, "
-              'регистр и нюансы, синонимы и антонимы, частые сочетания, '
-              '3–4 кратких практических примера, типичные ошибки и ловушки. '
+              'регистр и нюансы, частые сочетания, 3–4 кратких практических '
+              'примера, типичные ошибки и ловушки. Обязательно добавь '
+              'раздел «Синонимы»: три близких по смыслу английских слова. '
+              "Для каждого объясни, чем '$word' от него отличается "
+              '(оттенок значения, сила, регистр, сочетаемость), в каких '
+              'случаях лучше выбрать одно слово, а в каких другое, и дай по '
+              'короткому примеру. Антонимы можно упомянуть одной строкой. '
               'Делай абзацы короткими, для списков используй дефис. '
               'Ответ только на русском.'
         : 'Дай короткое, ёмкое объяснение английского слова '
@@ -320,14 +325,17 @@ class LocalServer {
         task: ClaudeTask.translate,
         input: text,
         system: _system,
+        // The word goes on its own line first: at the end of a sentence
+        // the model sometimes missed it and asked for a word instead.
         prompt:
-            'Переведи английское слово или фразу на русский. Ответь одной '
-            'строкой: только русский перевод, без английского слова, '
-            'пояснений и кавычек. Если частых вариантов несколько, дай один '
-            'или два через запятую: $text',
+            'Слово или фраза на английском: $text\n\n'
+            'Переведи на русский. Ответь одной строкой: только русский '
+            'перевод, без английского слова, пояснений и кавычек. Если '
+            'частых значений несколько, дай одно или два через запятую, не '
+            'больше. Пример: на «apple» ответ — яблоко',
         model: translateModel,
       ),
-      clean: (raw) => _cleanTranslation(raw, text),
+      clean: _cleanTranslation,
       remember: (t) => _translations[key] = t,
     );
   }
@@ -370,27 +378,38 @@ class LocalServer {
     return s;
   }
 
-  static String _cleanTranslation(String raw, String source) {
-    // Claude sometimes repeats the English word, on its own line or as
-    // "word — перевод": take the first Russian line, without the echo.
+  // Text before a separator, then a Russian translation: "jaunty → задорный",
+  // "Well-known — известный", "a tad (adv.): немного". The text before it
+  // has no Russian letters; a hyphen counts only with spaces around it, so
+  // "кто-то" and "well-known" are never split.
+  static final _echo = RegExp(
+    r'^[^а-яёА-ЯЁ]*?(?:\s*(?:→|⇒|=>|->|:|=)\s*|\s*[—–]\s*|\s+-\s+)'
+    r'(?=[«"“„]?[а-яёА-ЯЁ])',
+  );
+
+  // A label before the translation: "Перевод: …", "Русский перевод: …",
+  // "Перевод слова gist: …".
+  static final _label = RegExp(r'^[^:]{0,40}[Пп]еревод[^:]{0,40}:\s*');
+
+  static String _cleanTranslation(String raw) {
+    // Claude sometimes repeats the English word, on its own line or before
+    // the translation: take the first Russian line, without the echo.
     final lines = raw
         .split('\n')
         .map((l) => l.trim())
         .where((l) => l.isNotEmpty);
+    // No Russian at all is not a translation: answer empty, which the
+    // caller reports as invalidResponse rather than filling in English.
     final line = lines.firstWhere(
       RegExp('[а-яёА-ЯЁ]').hasMatch,
-      orElse: () => lines.isEmpty ? '' : lines.first,
+      orElse: () => '',
     );
     // Drop a final full stop and quotes that wrap the whole answer:
     // «Яблоко». and "яблоко." become the bare word; quotes inside stay.
     const pairs = {'«': '»', '"': '"', '“': '”', '„': '“', "'": "'"};
     String trimEnd(String s) => s.replaceAll(RegExp(r'[.\s]+$'), '').trim();
     var t = trimEnd(line.replaceAll('**', ''));
-    final echo = RegExp(
-      "^[«\"'“]?${RegExp.escape(source)}[»\"'”]?\\s*[—–:-]\\s*",
-      caseSensitive: false,
-    );
-    t = t.replaceFirst(echo, '');
+    t = t.replaceFirst(_label, '').replaceFirst(_echo, '');
     while (t.length >= 2 && pairs[t[0]] == t[t.length - 1]) {
       t = trimEnd(t.substring(1, t.length - 1));
     }

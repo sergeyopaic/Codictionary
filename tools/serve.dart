@@ -63,7 +63,7 @@ Future<void> main(List<String> args) async {
     claudeAvailable: mock || cli.isInstalled,
     mock: mock,
     explainModel: opts['model-explain'] ?? 'sonnet',
-    translateModel: opts['model-translate'] ?? 'haiku',
+    translateModel: opts['model-translate'] ?? 'sonnet',
     log: (line) => stdout.writeln('[${_time()}] $line'),
   );
   final HttpServer http;
