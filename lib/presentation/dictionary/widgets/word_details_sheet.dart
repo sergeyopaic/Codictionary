@@ -28,17 +28,11 @@ Future<void> showWordDetails(
   if (AppBreakpoints.isWide(context)) {
     return showDialog<void>(
       context: context,
-      builder: (_) => Dialog(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 680,
-            maxHeight: math.min(640, size.height * 0.88),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            child: details,
-          ),
-        ),
+      builder: (_) => _DetailsDialog(
+        vm: vm,
+        wordId: wordId,
+        onEdit: onEdit,
+        onDelete: onDelete,
       ),
     );
   }
@@ -61,9 +55,10 @@ Future<void> showWordDetails(
   );
 }
 
-class WordDetails extends StatefulWidget {
-  const WordDetails({
-    super.key,
+/// The details dialog on wide screens. Explanations are long reads, so it
+/// uses most of the window, and grows further for the in-depth one.
+class _DetailsDialog extends StatefulWidget {
+  const _DetailsDialog({
     required this.vm,
     required this.wordId,
     required this.onEdit,
@@ -74,6 +69,64 @@ class WordDetails extends StatefulWidget {
   final String wordId;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+
+  @override
+  State<_DetailsDialog> createState() => _DetailsDialogState();
+}
+
+class _DetailsDialogState extends State<_DetailsDialog> {
+  static const _margin = 48.0;
+  bool _inDepth = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final room = Size(
+      math.max(0, size.width - 2 * _margin),
+      math.max(0, size.height - 2 * _margin),
+    );
+    final target = _inDepth
+        ? Size(math.min(1000, room.width), math.min(1000, room.height))
+        : Size(math.min(820, room.width), math.min(760, room.height));
+    return Dialog(
+      insetPadding: const EdgeInsets.all(_margin),
+      child: AnimatedContainer(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : AppMotion.medium,
+        curve: AppMotion.emphasized,
+        width: target.width,
+        height: target.height,
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: WordDetails(
+          vm: widget.vm,
+          wordId: widget.wordId,
+          onEdit: widget.onEdit,
+          onDelete: widget.onDelete,
+          onInDepthChanged: (v) => setState(() => _inDepth = v),
+        ),
+      ),
+    );
+  }
+}
+
+class WordDetails extends StatefulWidget {
+  const WordDetails({
+    super.key,
+    required this.vm,
+    required this.wordId,
+    required this.onEdit,
+    required this.onDelete,
+    this.onInDepthChanged,
+  });
+
+  final DictionaryViewModel vm;
+  final String wordId;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  /// Called when the user switches between the quick and in-depth tabs.
+  final ValueChanged<bool>? onInDepthChanged;
 
   @override
   State<WordDetails> createState() => _WordDetailsState();
@@ -181,7 +234,10 @@ class _WordDetailsState extends State<WordDetails> {
                   ),
                 ],
                 selected: {_tab},
-                onSelectionChanged: (s) => setState(() => _tab = s.first),
+                onSelectionChanged: (s) {
+                  setState(() => _tab = s.first);
+                  widget.onInDepthChanged?.call(_tab == 1);
+                },
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
