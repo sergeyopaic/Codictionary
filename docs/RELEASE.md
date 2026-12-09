@@ -21,13 +21,17 @@ Do not call a platform "supported" until its last two columns are ✅.
 
 ## Known limitations
 
+- **Personal use goes through the local server.** `tools/serve.dart` (see
+  README) needs no API keys: Claude Code on the computer writes explanations
+  and translations, and the data lives on the computer. The limitations
+  below apply to builds that do not go through it.
 - **Web translation.** DeepL does not allow requests from browsers (CORS), so
-  auto-translate cannot work in the web build. The browser also cannot tell
-  this apart from being offline, so the app says "Could not reach DeepL.
-  Check your internet connection." The fix is the server gateway (T08/T09).
+  auto-translate cannot work in a web build hosted elsewhere. The browser
+  also cannot tell this apart from being offline, so the app says "Could not
+  reach DeepL. Check your internet connection."
 - **API keys inside the app.** `.env` is bundled as an asset, so anyone with
   a build can read the keys (e.g. `build/web/assets/.env`). Do not distribute
-  builds with real keys before the gateway (T09) replaces them.
+  builds with real keys. The local server never serves that file.
 - **OpenAI balance.** As of 2026-10-29 the configured OpenAI project answers
   `insufficient_quota` (T11, owner task).
 

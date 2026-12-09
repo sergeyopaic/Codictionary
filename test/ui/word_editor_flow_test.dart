@@ -151,7 +151,7 @@ void main() {
   testWidgets('local mode: no auto-translate is offered', (tester) async {
     await openEditor(tester, withTranslate: FakeTranslate()); // no key
 
-    expect(find.text('DeepL is not set up in this app'), findsOneWidget);
+    expect(find.text('Automatic translation is not set up'), findsOneWidget);
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
   });

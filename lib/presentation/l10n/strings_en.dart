@@ -244,8 +244,7 @@ class EnStrings extends AppStrings {
   String get generateInDepth => 'Generate in-depth explanation';
   @override
   String get aiOffInSheet =>
-      'AI explanations are off: no OpenAI key is set up. Your words are '
-      'still saved.';
+      'AI explanations are not set up. Your words are still saved.';
   @override
   String get noExplanationYet => 'No explanation yet.';
   @override
@@ -267,8 +266,8 @@ class EnStrings extends AppStrings {
       ServiceFailure.notConfigured => 'AI is off',
       ServiceFailure.network => 'offline',
       ServiceFailure.timeout => 'timed out',
-      ServiceFailure.unauthorized => 'API key rejected',
-      ServiceFailure.quotaExceeded => 'no AI credit',
+      ServiceFailure.unauthorized => 'access denied',
+      ServiceFailure.quotaExceeded => 'AI limit reached',
       ServiceFailure.rateLimited => 'AI is busy',
       ServiceFailure.server => 'AI service error',
       ServiceFailure.incomplete => 'answer cut off',
@@ -290,15 +289,16 @@ class EnStrings extends AppStrings {
 
   String _advice(ServiceFailure f) => switch (f) {
     ServiceFailure.notConfigured =>
-      'Add an OpenAI API key to turn on explanations.',
+      'Start Codictionary with its server and Claude Code (see README).',
     ServiceFailure.network => 'Check your internet connection, then try again.',
     ServiceFailure.timeout ||
     ServiceFailure.rateLimited ||
     ServiceFailure.server ||
     ServiceFailure.incomplete => 'Try again in a moment.',
-    ServiceFailure.unauthorized => 'Check the OpenAI API key in the .env file.',
+    ServiceFailure.unauthorized =>
+      'Sign in to Claude Code on the computer, or check the API key.',
     ServiceFailure.quotaExceeded =>
-      'Add credit to the OpenAI account, then try again.',
+      'The account limit is used up. Try again later.',
     ServiceFailure.refused ||
     ServiceFailure.rejected ||
     ServiceFailure.invalidResponse =>
@@ -339,9 +339,9 @@ class EnStrings extends AppStrings {
   @override
   String get autoTranslate => 'Auto-translate';
   @override
-  String get autoTranslateOn => 'Translate with DeepL as you type';
+  String get autoTranslateOn => 'Translate automatically as you type';
   @override
-  String get autoTranslateUnavailable => 'DeepL is not set up in this app';
+  String get autoTranslateUnavailable => 'Automatic translation is not set up';
   @override
   String get translating => 'Translating…';
   @override

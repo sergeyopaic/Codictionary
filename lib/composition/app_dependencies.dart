@@ -1,11 +1,15 @@
 import '../data/backup/create_backup_files.dart';
 import '../data/backup/json_backup_codec.dart';
+import '../data/local_server/claude_services.dart';
+import '../data/local_server/local_server_client.dart';
+import '../data/local_server/local_server_storage.dart';
 import '../data/remote/deepl_translator.dart';
 import '../data/remote/openai_explainer.dart';
 import '../data/repositories/settings_repository_impl.dart';
 import '../data/repositories/vocabulary_repository_impl.dart';
 import '../data/repositories/word_repository_impl.dart';
 import '../data/storage/create_storage_service.dart';
+import '../data/storage/safe_json_storage.dart';
 import '../domain/services/backup_files.dart';
 import '../domain/services/translator.dart';
 import '../domain/services/word_explainer.dart';
@@ -76,4 +80,23 @@ AppUseCases buildProductionUseCases(AppConfig config) => buildUseCases(
   explainer: OpenAiExplainer(config.openAiApiKey),
   translator: DeepLTranslator(config.deeplApiKey),
   backupFiles: createBackupFiles(),
+);
+
+/// The app served by the local Codictionary server (`tools/serve.dart`):
+/// data lives on the computer, Claude writes explanations and translations.
+/// [picker] is the platform file chooser for restoring from another file.
+AppUseCases buildLocalServerUseCases(
+  LocalServerClient server,
+  LocalServerStatus status, {
+  BackupFiles? picker,
+}) => buildUseCases(
+  storage: SafeJsonStorage(
+    LocalServerBackend(server),
+    wordsKey: 'dictionary.json',
+    vocabsKey: 'vocabularies.json',
+    settingsKey: 'settings.json',
+  ),
+  explainer: ClaudeExplainer(server, isAvailable: status.explain),
+  translator: ClaudeTranslator(server, isAvailable: status.translate),
+  backupFiles: LocalServerBackupFiles(server, picker: picker),
 );

@@ -11,10 +11,12 @@ quick or in-depth explanation with examples when a translation isn't enough.
 - **Word cards**: the English word, its Russian translation and a preview of the
   saved explanation, in a grid that adapts to the screen width.
 - **Auto-translate**: type the English word and the Russian field is filled in
-  through the DeepL API. Switch it off to type your own translation; a
+  by Claude (through the local server) or the DeepL API. Switch it off to
+  type your own translation; a
   translation you typed is never overwritten.
 - **Explanations**: a quick or an in-depth explanation of a word (meaning,
-  usage, examples), written in Russian through the OpenAI API. A new word is
+  usage, examples), written in Russian by Claude (through the local server)
+  or the OpenAI API. A new word is
   saved at once and explained in the background; if that fails, the card says
   why and you can retry.
 - **Search** across English and Russian. If nothing matches, the search offers
@@ -44,7 +46,45 @@ quick or in-depth explanation with examples when a translation isn't enough.
 
 The screenshots are from the web build with sample data.
 
-## Run it locally
+## Run it from your computer (recommended)
+
+The way to use Codictionary day to day, also on a phone without installing
+anything. A small server on the computer serves the app, keeps the
+dictionary in one folder there (every device sees the same words) and asks
+[Claude Code](https://docs.claude.com/en/docs/claude-code) for explanations
+and translations, so no API keys or paid API accounts are needed.
+
+You need the [Flutter SDK](https://docs.flutter.dev/get-started/install)
+3.35 (Dart 3.9) and Claude Code installed and signed in (`claude` works in a
+terminal). `.env` must exist (see below), but its keys are not used here.
+
+On Windows, double-click `start-codictionary.cmd`. It builds the web app the
+first time, starts the server and opens the browser. Or by hand:
+
+```bash
+flutter build web --release --no-pub
+dart tools/serve.dart --lan --open
+```
+
+The server prints the links: one for this computer and, with `--lan`, one
+for a phone on the same Wi-Fi. Open the phone link once; the access token in
+it is then remembered and removed from the address. On iPhone, "Share → Add
+to Home Screen" makes it open like an app. The first `--lan` start may make
+Windows ask whether to allow network access.
+
+- Data: `local_data/` in the project folder (`store/` with the dictionary,
+  collections and settings, `backups/`, `token.txt`). It is git-ignored.
+  `--data DIR` puts it elsewhere.
+- Rebuild after changing the app: `flutter build web --release --no-pub` (or
+  `start-codictionary.cmd --build`).
+- `--mock` runs without Claude, to try the interface.
+- Explanations use the `sonnet` model and translations `haiku`
+  (`--model-explain`, `--model-translate`). Each answer takes about 5–10
+  seconds and counts towards your Claude plan's limits.
+- Anyone with the link can open the dictionary. Keep the token private;
+  delete `local_data/token.txt` and restart to get a new one.
+
+## Run it as a regular Flutter app
 
 You need the [Flutter SDK](https://docs.flutter.dev/get-started/install)
 3.35 (Dart 3.9). CI uses Flutter 3.35.4.
@@ -79,16 +119,17 @@ maintainers.
 
 `.env` is bundled into the app, so anyone with a build can read the keys in
 it. Use your own keys for local runs only, and don't publish a build that
-contains real keys. A server gateway that keeps the keys out of the app is
-planned but not built yet. The web build also can't translate: DeepL blocks
-requests from browsers.
+contains real keys. The local server never serves the bundled `.env` (the
+app it serves always gets empty keys) and needs no keys at all. A web build
+hosted anywhere else can't translate: DeepL blocks requests from browsers.
 
 ## Where data is stored
 
-Everything stays on the device: there is no account and no backend.
+Everything stays on your devices: there is no account and no cloud.
 
 | | Dictionary, collections, settings | Backups |
 |---|---|---|
+| Through the local server | `local_data/store/` on the computer, shared by every device | `local_data/backups/` on the computer |
 | Android, iOS, desktop | `dictionary.json`, `vocabularies.json`, `settings.json` in the app's documents folder (on Windows: `Documents`) | `codictionary_backups/` in the same folder |
 | Web | the browser's `localStorage` | downloaded as files |
 
@@ -127,10 +168,11 @@ when started by hand.
 
 ## Project structure
 
-- `lib/main.dart`: the entry point. It reads `.env`, builds the dependencies,
-  loads the saved settings and starts the app.
+- `lib/main.dart`: the entry point. It connects to the local server when the
+  app was opened from it, otherwise reads `.env`; then builds the
+  dependencies, loads the saved settings and starts the app.
 - `lib/composition/`: the only place that connects the data layer to the
-  domain (`app_config.dart`, `app_dependencies.dart`).
+  domain (`app_config.dart`, `app_dependencies.dart`, `local_server.dart`).
 - `lib/presentation/`: the UI.
   - `shell/`: the adaptive app shell (sidebar or bottom bar);
   - `dictionary/`, `vocabs/`, `backup/`: the screens, their view models and
@@ -142,11 +184,15 @@ when started by hand.
 - `lib/domain/`: the business logic in pure Dart: `entities`, `repositories`
   and `services` (interfaces), `usecases`, `exceptions`.
 - `lib/data/`: the implementations: safe JSON storage (`storage/`), OpenAI and
-  DeepL clients (`remote/`), the backup format and files (`backup/`), JSON
-  records (`models/`) and repositories.
-- `test/`: `ui/` (flows through the app), `usecases/` (rules), `fakes/`,
-  `helpers/`. Live API checks are in `smoke/`.
-- `tools/`: the pre-commit script and the secrets check.
+  DeepL clients (`remote/`), the local server client: storage, Claude and
+  backups through the server (`local_server/`), the backup format and files
+  (`backup/`), JSON records (`models/`) and repositories.
+- `test/`: `ui/` (flows through the app), `usecases/` (rules), `server/` (the
+  local server over HTTP), `fakes/`, `helpers/`. Live API and Claude checks
+  are in `smoke/`.
+- `tools/`: the local server (`serve.dart`, `server/`), the pre-commit script
+  and the secrets check. `start-codictionary.cmd` starts the server on
+  Windows.
 
 ## Architecture
 

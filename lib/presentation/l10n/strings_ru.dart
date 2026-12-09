@@ -261,8 +261,7 @@ class RuStrings extends AppStrings {
   String get generateInDepth => 'Создать подробное объяснение';
   @override
   String get aiOffInSheet =>
-      'AI-объяснения выключены: ключ OpenAI не настроен. Слова при этом '
-      'сохраняются.';
+      'AI-объяснения не настроены. Слова при этом сохраняются.';
   @override
   String get noExplanationYet => 'Объяснения пока нет.';
   @override
@@ -284,8 +283,8 @@ class RuStrings extends AppStrings {
       ServiceFailure.notConfigured => 'AI выключен',
       ServiceFailure.network => 'нет сети',
       ServiceFailure.timeout => 'нет ответа',
-      ServiceFailure.unauthorized => 'ключ API отклонён',
-      ServiceFailure.quotaExceeded => 'нет средств на AI',
+      ServiceFailure.unauthorized => 'нет доступа',
+      ServiceFailure.quotaExceeded => 'лимит AI исчерпан',
       ServiceFailure.rateLimited => 'AI перегружен',
       ServiceFailure.server => 'сбой AI-сервиса',
       ServiceFailure.incomplete => 'ответ оборвался',
@@ -306,15 +305,17 @@ class RuStrings extends AppStrings {
 
   String _advice(ServiceFailure f) => switch (f) {
     ServiceFailure.notConfigured =>
-      'Добавьте ключ OpenAI API, чтобы включить объяснения.',
+      'Запустите Codictionary через сервер с Claude Code (см. README).',
     ServiceFailure.network =>
       'Проверьте подключение к интернету и попробуйте снова.',
     ServiceFailure.timeout ||
     ServiceFailure.rateLimited ||
     ServiceFailure.server ||
     ServiceFailure.incomplete => 'Попробуйте ещё раз чуть позже.',
-    ServiceFailure.unauthorized => 'Проверьте ключ OpenAI API в файле .env.',
-    ServiceFailure.quotaExceeded => 'Пополните счёт OpenAI и попробуйте снова.',
+    ServiceFailure.unauthorized =>
+      'Войдите в Claude Code на компьютере или проверьте ключ API.',
+    ServiceFailure.quotaExceeded =>
+      'Лимит аккаунта исчерпан. Попробуйте позже.',
     ServiceFailure.refused ||
     ServiceFailure.rejected ||
     ServiceFailure.invalidResponse =>
@@ -374,9 +375,9 @@ class RuStrings extends AppStrings {
   @override
   String get autoTranslate => 'Автоперевод';
   @override
-  String get autoTranslateOn => 'Переводить через DeepL по мере ввода';
+  String get autoTranslateOn => 'Переводить автоматически по мере ввода';
   @override
-  String get autoTranslateUnavailable => 'DeepL не настроен в приложении';
+  String get autoTranslateUnavailable => 'Автоперевод не настроен';
   @override
   String get translating => 'Перевожу…';
   @override

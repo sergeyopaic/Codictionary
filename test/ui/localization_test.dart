@@ -17,6 +17,7 @@ import '../helpers/test_dependencies.dart';
 /// the user's own data and key names.
 const _allowedLatin = {
   'codictionary', 'cody', 'ai', 'api', 'deepl', 'openai', 'json', 'env',
+  'claude', 'code', 'readme', // product names: Claude Code, README
   'wordids', 'en', 'ru', 'a', 'z', 'ctrl', 'n', 'f', 'esc',
   // user data in the fixture and the hint example
   'apple', 'layover', 'travel', 'serendipity',
@@ -144,6 +145,7 @@ void main() {
         for (final f in ServiceFailure.values) ...[
           ru.serviceError(ServiceException('OpenAI', f)),
           ru.failureMessage(ServiceException('DeepL', f)),
+          ru.failureMessage(ServiceException('Claude', f)),
           ru.failureShortReason(ServiceException('OpenAI', f)),
         ],
         ru.storageError(const StorageUnavailableException('x')),

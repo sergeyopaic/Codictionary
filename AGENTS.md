@@ -11,7 +11,8 @@
     - `lib/data/` (storage, remote clients, backup, records, repository implementations; return domain models and map at the edges)
   - Composition/DI: `lib/composition/` (`app_config.dart`, `app_dependencies.dart`). No service locator; the UI gets use cases from `AppScope`.
   - Tests in `test/`: `ui/` (user flows), `usecases/` (domain rules), `fakes/`, `helpers/`.
-  - Live API checks in `smoke/` (not run by `flutter test`).
+  - Local server in `tools/serve.dart` + `tools/server/` (plain Dart, `dart:io` only; never imported by `lib/`). App side: `lib/data/local_server/`. Tests: `test/server/`, `test/usecases/local_server_flow_test.dart`.
+  - Live API and Claude CLI checks in `smoke/` (not run by `flutter test`).
   - Scripts in `tools/` (`pre-commit.sh`, `check_no_secrets.dart`).
 
 ## Build, Test, and Dev Commands
@@ -19,6 +20,7 @@
 - `.env` must exist (it is a bundled asset); empty keys mean local mode:
   `OPENAI_API_KEY=` and `DEEPL_API_KEY=`.
 - Run app: `flutter run` (add `-d windows`, `-d chrome`, …).
+- Run through the local server (Claude Code CLI, shared data): `flutter build web --release --no-pub`, then `dart tools/serve.dart [--lan] [--mock]`. Use `--mock` and a temp `--data DIR` when testing so the real `local_data/` and the Claude plan are not touched.
 - Analyze: `flutter analyze --no-pub`
 - Format: `dart format .` (CI checks `dart format --output=none --set-exit-if-changed .`)
 - Tests: `flutter test --no-pub`
@@ -55,7 +57,7 @@
 - Where possible, repositories and data services work directly with domain models; use DTOs only at external boundaries and map to domain immediately.
 
 ## Secrets
-- Never commit `.env`, keys, `android/key.properties` or keystores, and never print key values in logs or output.
+- Never commit `.env`, keys, `android/key.properties` or keystores, `local_data/` (it holds the server token), and never print key or token values in logs or output.
 - CI builds with empty keys and fails if a key-like value is found in the repo or the web build.
 
 ## Restrictions

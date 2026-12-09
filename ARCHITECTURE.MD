@@ -136,8 +136,15 @@ Placement: `lib/presentation/<feature>/<feature>_view.dart` and
     returns an `AppUseCases` bundle.
   - `buildProductionUseCases(config)` adds the platform storage, the OpenAI
     and DeepL clients and the platform backup files.
+  - `buildLocalServerUseCases(server, status)` is the same graph over the
+    local server: `SafeJsonStorage` on `LocalServerBackend`, Claude for
+    explanations and translation, backups in the server's folder.
+- `local_server.dart`: `connectLocalServer()` asks the page's origin for
+  `/api/status`. In a web app opened from `tools/serve.dart` it returns the
+  local-server use cases; anywhere else it returns null.
 
-`main.dart` builds the bundle once, loads the saved settings (theme) and
+`main.dart` tries `connectLocalServer()` first, then falls back to
+`buildProductionUseCases`. It builds the bundle once, loads the saved settings (theme) and
 passes both to `CodictionaryApp`, which provides the bundle through
 `AppScope`. Nothing is registered globally, so rebuilding the app has no side
 effects. Tests call `buildUseCases` with fakes
@@ -236,11 +243,48 @@ smoke/        # Live API checks (manual)
 
 ## 11. Not Implemented Yet
 
-- **Server gateway** for OpenAI and DeepL. Today the keys are bundled in the
-  app from `.env`, and the web build cannot translate because DeepL blocks
-  browser requests (CORS). See `docs/RELEASE.md`.
+- **A hosted gateway.** The local server (§12) covers personal use; there is
+  no server for a public release, so native and hosted web builds still
+  read their keys from the bundled `.env`.
 - **Full Material localization** (`flutter_localizations`). Until a
   maintainer adds it, `presentation/l10n/material_ru.dart` translates the
   Material texts the app shows; the rest falls back to English.
 - **Verified releases** on Android, iOS, macOS, Linux and Windows MSIX: see
   the matrix in `docs/RELEASE.md`.
+
+---
+
+## 12. Local Server
+
+`tools/serve.dart` runs Codictionary from the user's computer, the way the
+Velvet project does. It is plain Dart (`dart:io` only, no packages) and lives
+outside `lib/`, so the app never imports it.
+
+```
+phone / browser ──HTTP──► tools/serve.dart ──► local_data/store/*.json
+   (web build)            (LocalServer)    └─► claude -p  (Claude Code CLI)
+```
+
+- **Serves** `build/web`; `assets/.env` is always answered with empty keys.
+- **Access:** every request needs the token from `local_data/token.txt`, as
+  `?t=` in the first link (then kept in an HttpOnly, SameSite=Strict cookie
+  and removed from the address), as the cookie, or as the
+  `X-Codictionary-Token` header.
+- **Storage API** (`GET/PUT /api/storage/<key>`): one file per key, written
+  atomically (temp file + rename), one write per file at a time. Keys are
+  checked so nothing can point outside the data folder. The app's
+  `SafeJsonStorage` on top still validates data and keeps `.bak` copies.
+- **Backups** (`/api/backups`): JSON files in `local_data/backups/`.
+- **Claude** (`POST /api/explain`, `POST /api/translate`): the server builds
+  the prompts and runs `claude -p --output-format text --tools ""` with a
+  short system prompt, at most two processes at a time. Answers are cleaned
+  (no Markdown; no echoed word or wrapping quotes in translations), and
+  translations are cached in memory. Failures reach the app as
+  `{"error": <ServiceFailure name>}`, never as raw output.
+- `--mock` replaces Claude with instant canned answers.
+
+The app side is `lib/data/local_server/` (client, storage backend, Claude
+services, backup files). Tests: `test/server/local_server_test.dart` (the
+server over real HTTP with a fake Claude) and
+`test/usecases/local_server_flow_test.dart` (the app's wiring against a real
+server). `smoke/claude_cli_smoke_test.dart` calls the real `claude`.

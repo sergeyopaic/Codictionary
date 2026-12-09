@@ -48,6 +48,21 @@ Paths are relative to `test/`.
 | Errors never show the key or the raw response | `usecases/ai_clients_test.dart` |
 | Real request/response format of OpenAI and DeepL | `smoke/api_smoke_test.dart` (manual, see below) |
 
+## Local server (Claude Code CLI)
+
+| Scenario | Tests |
+|---|---|
+| Every page and API call needs the token; the link's token moves into an HttpOnly cookie | `server/local_server_test.dart` |
+| The bundled `.env` is never served; nothing outside the web build or the data folder can be read or written | `server/local_server_test.dart` |
+| Storage: missing key, atomic write, overlapping writes to one key | `server/local_server_test.dart` |
+| Claude: input checked, answers cleaned (Markdown, echoed word, quotes), translations cached, at most two processes, failures as error codes without raw output | `server/local_server_test.dart` |
+| No `claude` on the computer: the app runs in local mode | `server/local_server_test.dart`, `usecases/local_server_flow_test.dart` |
+| Words, explanations and settings saved on the computer and seen by a second device, with `.bak` copies | `usecases/local_server_flow_test.dart` |
+| Backups saved on the computer and read back | `server/local_server_test.dart`, `usecases/local_server_flow_test.dart` |
+| Server stopped: clear storage errors, nothing lost after a restart | `usecases/local_server_flow_test.dart` |
+| Claude failures reach the UI as service errors | `usecases/local_server_flow_test.dart` |
+| A real `claude -p` call | `smoke/claude_cli_smoke_test.dart` (manual) |
+
 ## Architecture and build
 
 | Check | Where |
